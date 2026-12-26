@@ -19,7 +19,7 @@ ENV RUNNER=wasm \
 # Build the C/C++ runtime, the precompiled header and the machine-code copy of Python now,
 # so the first submission doesn't wait for them. Only the judge's files are copied first,
 # so editing the rest of the app doesn't redo this slow step.
-COPY app/__init__.py app/config.py ./app/
+COPY app/__init__.py app/config.py app/memory.py ./app/
 COPY app/judge ./app/judge
 RUN python -m app.judge.wasm prepare
 
