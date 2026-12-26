@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+      - name: Run tests
+        run: pytest -q
+
+  sandbox-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the sandbox image
+        run: docker build -t judgebox-sandbox -f sandbox/Dockerfile .
+      - name: Compile and run a program inside it, locked down like production
+        run: |
+          mkdir -p /tmp/box && chmod 777 /tmp/box
+          printf '#include <iostream>\nint main(){long long a,b;std::cin>>a>>b;std::cout<<a+b<<"\\n";}' > /tmp/box/main.cpp
+          echo "2000000000 2000000000" > /tmp/box/input.txt
+          FLAGS="--rm --network none --read-only --tmpfs /tmp:rw,size=64m --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --user 65534:65534 -v /tmp/box:/box -w /box"
+          docker run $FLAGS --memory 512m judgebox-sandbox python3 /judge/harness.py compile --lang cpp
+          docker run $FLAGS --memory 320m judgebox-sandbox python3 /judge/harness.py run --lang cpp --time-ms 1000 --memory-mb 256
+          test "$(cat /tmp/box/output.txt)" = "4000000000"
+      - name: C works inside the sandbox too
+        run: |
+          printf '#include <stdio.h>\nint main(void){long long a,b;scanf("%%lld %%lld",&a,&b);printf("%%lld\\n",a+b);return 0;}' > /tmp/box/main.c
+          FLAGS="--rm --network none --read-only --tmpfs /tmp:rw,size=64m --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --user 65534:65534 -v /tmp/box:/box -w /box"
+          docker run $FLAGS --memory 512m judgebox-sandbox python3 /judge/harness.py compile --lang c
+          docker run $FLAGS --memory 320m judgebox-sandbox python3 /judge/harness.py run --lang c --time-ms 1000 --memory-mb 256
+          test "$(cat /tmp/box/output.txt)" = "4000000000"
+      - name: Network is blocked inside the sandbox
+        run: |
+          printf 'import urllib.request\nurllib.request.urlopen("https://example.com", timeout=3)\n' > /tmp/box/main.py
+          FLAGS="--rm --network none --read-only --tmpfs /tmp:rw,size=64m --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --user 65534:65534 -v /tmp/box:/box -w /box"
+          docker run $FLAGS --memory 320m judgebox-sandbox python3 /judge/harness.py run --lang python --time-ms 2000 --memory-mb 256 | tee /tmp/result.json
+          grep -q '"exit_code": 1' /tmp/result.json

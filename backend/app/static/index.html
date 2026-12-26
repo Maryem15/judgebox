@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JudgeBox</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f6fde'/%3E%3Cpath d='M9 17l5 5 9-11' stroke='white' stroke-width='3.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a href="#/" class="logo">Judge<span>Box</span></a>
+  <nav id="nav" class="hidden">
+    <a href="#/" data-nav="problems">Problems</a>
+    <a href="#/contests" data-nav="contests">Contests</a>
+    <a href="#/admin" data-nav="admin" id="nav-admin" class="hidden">Admin</a>
+  </nav>
+  <div class="user"><span id="who"></span> <button id="logout" class="hidden">Log out</button></div>
+</header>
+
+<!-- ============ log in / sign up ============ -->
+<section id="auth-view" class="panel auth hidden">
+  <h2>Log in or sign up</h2>
+  <p class="hint">Usernames: 3–32 letters, numbers or _. Passwords: at least 8 characters.</p>
+  <form id="auth-form">
+    <input id="username" placeholder="Username" autocomplete="username" required>
+    <input id="password" type="password" placeholder="Password" autocomplete="current-password" required>
+    <input id="invite-code" class="hidden" placeholder="Invite code (needed to sign up)">
+    <div class="row">
+      <button class="primary" type="submit" data-action="login">Log in</button>
+      <button type="submit" data-action="register">Sign up</button>
+    </div>
+    <div class="error" id="auth-error"></div>
+  </form>
+</section>
+
+<!-- ============ problems (practice or inside a contest) ============ -->
+<main id="workspace" class="hidden">
+  <aside class="panel">
+    <div id="contest-banner" class="banner hidden">
+      <a id="banner-title" class="banner-title"></a>
+      <div id="banner-clock" class="clock small"></div>
+    </div>
+    <ul id="problem-list" class="problem-list"></ul>
+  </aside>
+  <section class="panel">
+    <p id="problem-empty" class="hint">Pick a problem.</p>
+    <div id="problem-body" class="hidden">
+      <h2 id="title"></h2>
+      <div class="hint" id="limits"></div>
+      <div class="statement" id="statement"></div>
+      <div class="samples" id="samples"></div>
+      <div class="toolbar">
+        <select id="language">
+          <option value="cpp">C++17</option>
+          <option value="c">C17</option>
+          <option value="python">Python 3</option>
+        </select>
+        <button class="primary" id="submit">Submit</button>
+        <button id="run">Run</button>
+        <span class="hint" id="toolbar-hint"></span>
+      </div>
+      <div id="editor"></div>
+      <details id="run-panel">
+        <summary>Run with your own input</summary>
+        <textarea id="custom-input" rows="4" spellcheck="false"></textarea>
+        <div id="run-result" class="hidden">
+          <div class="hint" id="run-meta"></div>
+          <pre id="run-output"></pre>
+          <pre id="run-stderr" class="stderr hidden"></pre>
+        </div>
+      </details>
+      <div id="verdict"></div>
+      <h3>My submissions</h3>
+      <table class="clickable">
+        <thead><tr><th>#</th><th>Language</th><th>Verdict</th><th>Time</th><th>Memory</th><th>Contest</th></tr></thead>
+        <tbody id="history"></tbody>
+      </table>
+      <p class="hint">Click a row to load that code back into the editor.</p>
+    </div>
+  </section>
+</main>
+
+<!-- ============ contest list ============ -->
+<main id="contests-view" class="single hidden">
+  <section class="panel">
+    <h2>Contests</h2>
+    <table class="clickable">
+      <thead><tr><th>Contest</th><th>Starts</th><th>Ends</th><th>Status</th></tr></thead>
+      <tbody id="contest-list"></tbody>
+    </table>
+    <p id="no-contests" class="hint hidden">No contests yet.</p>
+  </section>
+</main>
+
+<!-- ============ one contest ============ -->
+<main id="contest-view" class="single hidden">
+  <section class="panel">
+    <a href="#/contests" class="back">← All contests</a>
+    <h2 id="c-title"></h2>
+    <div class="hint" id="c-times"></div>
+    <div id="c-clock" class="clock"></div>
+    <div class="statement" id="c-description"></div>
+    <h3>Problems</h3>
+    <table class="clickable" id="c-problems-table">
+      <thead><tr><th>#</th><th>Problem</th><th>You</th></tr></thead>
+      <tbody id="c-problems"></tbody>
+    </table>
+    <p id="c-secret" class="hint hidden">The problems appear when the contest starts.</p>
+    <h3>Leaderboard</h3>
+    <div class="table-wrap"><table id="c-board" class="board"></table></div>
+    <p class="hint">Ranked by problems solved, then by penalty: the minutes to each solve plus 20 for every wrong try before it.</p>
+  </section>
+</main>
+
+<!-- ============ admin ============ -->
+<main id="admin-view" class="single hidden">
+  <section class="panel">
+    <h2>Admin</h2>
+    <div class="tabs">
+      <button data-tab="problems" class="active">Problems</button>
+      <button data-tab="contests">Contests</button>
+      <button data-tab="plagiarism">Plagiarism</button>
+    </div>
+
+    <div id="tab-problems">
+      <div class="row-between"><h3>Problems</h3><button id="new-problem">New problem</button></div>
+      <table class="clickable">
+        <thead><tr><th>Slug</th><th>Title</th><th>Visible</th><th>Tests</th><th>Checker</th></tr></thead>
+        <tbody id="admin-problems"></tbody>
+      </table>
+
+      <form id="problem-form" class="card hidden">
+        <h3 id="problem-form-title">New problem</h3>
+        <label>Slug (lowercase letters, numbers and -; used in links)
+          <input name="slug" required pattern="[a-z0-9][a-z0-9\-]{1,63}" placeholder="two-sum"></label>
+        <label>Title <input name="title" required maxlength="200"></label>
+        <label>Statement <textarea name="statement" rows="8" required></textarea></label>
+        <div class="grid3">
+          <label>Time limit (ms) <input name="time_limit_ms" type="number" min="100" max="10000" value="1000"></label>
+          <label>Memory limit (MB) <input name="memory_limit_mb" type="number" min="16" max="1024" value="256"></label>
+          <label>Checker
+            <select name="checker">
+              <option value="exact">Exact match</option>
+              <option value="float">Decimals (±0.000001)</option>
+            </select></label>
+        </div>
+        <label class="check"><input type="checkbox" name="is_public" checked> Show in the problem list (untick for contest-only problems)</label>
+        <div class="row">
+          <button class="primary" type="submit">Save problem</button>
+          <button type="button" id="close-problem">Close</button>
+          <span class="error" id="problem-error"></span>
+        </div>
+      </form>
+
+      <div id="tests-card" class="card hidden">
+        <div class="row-between"><h3>Test cases</h3><button id="rejudge">Rejudge all submissions</button></div>
+        <p class="hint" id="rejudge-note"></p>
+        <table>
+          <thead><tr><th>#</th><th>Sample</th><th>Input</th><th>Expected output</th><th></th></tr></thead>
+          <tbody id="admin-tests"></tbody>
+        </table>
+        <form id="test-form">
+          <h4>Add a test</h4>
+          <div class="grid2">
+            <label>Input <textarea name="input" rows="5" spellcheck="false"></textarea>
+              <input type="file" data-fills="input"></label>
+            <label>Expected output <textarea name="expected_output" rows="5" spellcheck="false"></textarea>
+              <input type="file" data-fills="expected_output"></label>
+          </div>
+          <label class="check"><input type="checkbox" name="is_sample"> Sample (shown to students)</label>
+          <div class="row"><button class="primary" type="submit">Add test</button><span class="error" id="test-error"></span></div>
+        </form>
+      </div>
+    </div>
+
+    <div id="tab-contests" class="hidden">
+      <div class="row-between"><h3>Contests</h3><button id="new-contest">New contest</button></div>
+      <table class="clickable">
+        <thead><tr><th>Slug</th><th>Title</th><th>Starts</th><th>Ends</th><th>Status</th></tr></thead>
+        <tbody id="admin-contests"></tbody>
+      </table>
+      <form id="contest-form" class="card hidden">
+        <h3 id="contest-form-title">New contest</h3>
+        <label>Slug <input name="slug" required pattern="[a-z0-9][a-z0-9\-]{1,63}" placeholder="weekly-1"></label>
+        <label>Title <input name="title" required maxlength="200"></label>
+        <label>Description <textarea name="description" rows="3"></textarea></label>
+        <div class="grid2">
+          <label>Starts (your local time) <input name="starts_at" type="datetime-local" required></label>
+          <label>Ends (your local time) <input name="ends_at" type="datetime-local" required></label>
+        </div>
+        <label>Problems: one per line, a letter then a problem slug
+          <textarea name="problems" rows="4" spellcheck="false" placeholder="A a-plus-b&#10;B max-subarray"></textarea></label>
+        <div class="row">
+          <button class="primary" type="submit">Save contest</button>
+          <button type="button" id="close-contest">Close</button>
+          <span class="error" id="contest-error"></span>
+        </div>
+      </form>
+    </div>
+
+    <div id="tab-plagiarism" class="hidden">
+      <h3>Plagiarism check</h3>
+      <p class="hint">Compares everyone's latest accepted solution to one problem. Renaming variables or adding comments doesn't hide copying.</p>
+      <form id="plag-form" class="row wrap">
+        <select name="problem" id="plag-problem"></select>
+        <select name="contest" id="plag-contest"><option value="">All submissions</option></select>
+        <label class="inline">Flag at <input name="threshold" type="number" min="0.1" max="1" step="0.05" value="0.6"> similarity</label>
+        <button class="primary" type="submit">Check</button>
+      </form>
+      <table id="plag-table" class="hidden">
+        <thead><tr><th>Similarity</th><th>Student A</th><th>Student B</th><th></th></tr></thead>
+        <tbody id="plag-results"></tbody>
+      </table>
+      <p id="plag-empty" class="hint hidden">No suspicious pairs found.</p>
+      <div id="plag-compare" class="grid2 hidden">
+        <div><h4 id="cmp-a-title"></h4><pre id="cmp-a" class="code"></pre></div>
+        <div><h4 id="cmp-b-title"></h4><pre id="cmp-b" class="code"></pre></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>
