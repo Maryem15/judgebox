@@ -8,16 +8,33 @@ def _csv(name: str) -> frozenset[str]:
     return frozenset(part.strip() for part in os.getenv(name, "").split(",") if part.strip())
 
 
+def _database_url() -> str:
+    """Accept connection strings as hosts give them (Neon, Render: postgresql://...)."""
+    url = os.getenv("DATABASE_URL", "sqlite:///./judgebox.db")
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
 @dataclass(frozen=True)
 class Settings:
-    database_url: str = os.getenv("DATABASE_URL", "sqlite:///./judgebox.db")
+    database_url: str = _database_url()
     redis_url: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
     # "rq": submissions go to a Redis queue and a separate worker judges them (production).
     # "inline": the API judges them in a background task (quick local runs and tests).
     queue_mode: str = os.getenv("QUEUE_MODE", "inline")
-    # "docker": every run in a locked-down container (production). "local": plain child process.
+    # "docker": every run in a locked-down container (production on your own server).
+    # "wasm": every run in a WebAssembly sandbox (hosts without Docker, e.g. free plans).
+    # "local": plain child process (tests and development only).
     runner: str = os.getenv("RUNNER", "local")
     sandbox_image: str = os.getenv("SANDBOX_IMAGE", "judgebox-sandbox:latest")
+    # WebAssembly sandbox: Zig compiler (empty = the one from the ziglang package),
+    # CPython for WebAssembly, a writable cache folder, and the largest memory limit allowed.
+    wasm_zig: str = os.getenv("WASM_ZIG", "")
+    wasm_python_home: str = os.getenv("WASM_PYTHON_HOME", "/opt/judgebox-wasm/cpython")
+    wasm_cache_dir: str = os.getenv("WASM_CACHE_DIR", "/tmp/judgebox-wasm")
+    wasm_max_memory_mb: int = int(os.getenv("WASM_MAX_MEMORY_MB", "256"))
     work_dir: str = os.getenv("JUDGE_WORK_DIR", "/tmp/judgebox")
     secret_key: str = os.getenv("SECRET_KEY", "dev-only-secret-change-me-before-going-live!")
     token_minutes: int = int(os.getenv("TOKEN_MINUTES", "1440"))

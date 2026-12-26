@@ -167,3 +167,37 @@ def test_plagiarism_report_flags_copied_solutions(client, admin):
     matches = client.get(f"/api/admin/plagiarism?problem={slug}", headers=admin).json()
     assert len(matches) == 1
     assert matches[0]["similarity"] > 0.9
+
+
+def test_test_cache_notices_added_tests(client, admin, monkeypatch):
+    from app import worker
+    from app.db import SessionLocal
+    from app.models import Problem
+
+    monkeypatch.setattr(worker, "CACHE_TESTS", True)
+    slug = new_problem(client, admin)
+    add_test(client, admin, slug, "1\n", "2\n")
+    with SessionLocal() as db:
+        problem = db.query(Problem).filter_by(slug=slug).one()
+        first = worker.load_tests(db, problem)
+        assert worker.load_tests(db, problem) is first  # served from memory
+    add_test(client, admin, slug, "2\n", "4\n")
+    with SessionLocal() as db:
+        problem = db.query(Problem).filter_by(slug=slug).one()
+        assert [i for i, _ in worker.load_tests(db, problem)] == ["1\n", "2\n"]
+
+
+def test_hosted_database_urls_are_accepted(monkeypatch):
+    from app.config import _database_url
+
+    neon = "postgresql://maryam:secret@ep-cool-1234.ap-southeast-1.aws.neon.tech/neondb?sslmode=require"
+    monkeypatch.setenv("DATABASE_URL", neon)
+    assert _database_url() == neon.replace("postgresql://", "postgresql+psycopg://", 1)
+    monkeypatch.setenv("DATABASE_URL", "postgres://u:p@host/db")
+    assert _database_url() == "postgresql+psycopg://u:p@host/db"
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///./x.db")
+    assert _database_url() == "sqlite:///./x.db"
+
+
+def test_config_reports_the_sandbox(client):
+    assert client.get("/api/config").json()["sandbox"] == "local"

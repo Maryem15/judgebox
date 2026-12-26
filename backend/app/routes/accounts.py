@@ -22,6 +22,8 @@ def public_config():
         signup_code_required=bool(settings.signup_code),
         languages=list(LANGUAGES),
         submit_rate_per_minute=settings.submit_rate_per_minute,
+        sandbox=settings.runner,
+        memory_cap_mb=settings.wasm_max_memory_mb if settings.runner == "wasm" else 0,
     )
 
 

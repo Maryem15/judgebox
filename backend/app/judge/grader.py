@@ -56,7 +56,7 @@ def limit_verdict(run: dict, time_limit_ms: int, memory_limit_mb: int) -> Verdic
     so the limit checks come before the runtime-error check."""
     if run.get("internal_error"):
         return Verdict.INTERNAL_ERROR
-    if run.get("oom_killed"):
+    if run.get("oom_killed") or run.get("memory_exceeded"):
         return Verdict.MEMORY_LIMIT
     if run.get("timed_out") or run.get("cpu_ms", 0) > time_limit_ms or run.get("signal") == signal.SIGXCPU:
         return Verdict.TIME_LIMIT

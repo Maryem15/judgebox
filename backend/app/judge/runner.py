@@ -1,4 +1,6 @@
-"""Two ways to execute untrusted code. Both return the same dictionaries as harness.py."""
+"""Ways to execute untrusted code. All return the same dictionaries as harness.py.
+
+LocalRunner and DockerRunner are here; the WebAssembly sandbox is in wasm.py."""
 
 from __future__ import annotations
 
@@ -145,4 +147,8 @@ class DockerRunner:
 def get_runner(kind: str, image: str) -> Runner:
     if kind == "docker":
         return DockerRunner(image)
+    if kind == "wasm":
+        from .wasm import WasmRunner  # imported here so other modes don't need wasmtime
+
+        return WasmRunner.from_settings()
     return LocalRunner()

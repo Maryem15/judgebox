@@ -40,6 +40,8 @@ class PublicConfig(BaseModel):
     signup_code_required: bool
     languages: list[str]
     submit_rate_per_minute: int
+    sandbox: str  # "docker", "wasm" or "local"
+    memory_cap_mb: int  # the most memory any program gets on this server (0 = no cap)
 
 
 # ---------- problems ----------

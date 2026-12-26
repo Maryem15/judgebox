@@ -5,15 +5,59 @@ The API never runs untrusted code itself; it only saves the work and queues its 
 """
 
 import logging
+import threading
+from collections import OrderedDict
+
+from sqlalchemy import func, select
 
 from .config import settings
 from .db import SessionLocal
 from .judge.grader import GradeResult, grade, run_once
 from .judge.runner import get_runner
 from .judge.verdicts import Verdict
-from .models import Run, Submission, utcnow
+from .models import Problem, Run, Submission, TestCase, utcnow
 
 log = logging.getLogger(__name__)
+
+TEST_CACHE_BYTES = 48 << 20
+# PostgreSQL never reuses ids, so the id summary below always notices a changed test.
+# SQLite can hand a deleted row's id to the next one, so local SQLite setups don't cache.
+CACHE_TESTS = not settings.database_url.startswith("sqlite")
+_test_cache: OrderedDict[int, tuple[tuple, list[tuple[str, str]]]] = OrderedDict()
+_test_cache_lock = threading.Lock()
+
+
+def load_tests(db, problem: Problem) -> list[tuple[str, str]]:
+    """A problem's tests, kept in memory between submissions.
+
+    Big test files are the bulk of database traffic (which hosted databases meter), so
+    they are fetched once. A small summary query notices added or deleted tests."""
+    if not CACHE_TESTS:
+        return [(t.input, t.expected_output) for t in problem.tests]
+    signature = tuple(
+        db.execute(
+            select(
+                func.count(TestCase.id),
+                func.max(TestCase.id),
+                func.sum(TestCase.id),
+                func.sum(func.length(TestCase.input) + func.length(TestCase.expected_output)),
+            ).where(TestCase.problem_id == problem.id)
+        ).one()
+    )
+    with _test_cache_lock:
+        cached = _test_cache.get(problem.id)
+        if cached and cached[0] == signature:
+            _test_cache.move_to_end(problem.id)
+            return cached[1]
+
+    tests = [(t.input, t.expected_output) for t in problem.tests]
+    size = sum(len(i) + len(e) for i, e in tests)
+    if size <= TEST_CACHE_BYTES // 2:
+        with _test_cache_lock:
+            _test_cache[problem.id] = (signature, tests)
+            while sum(sum(len(i) + len(e) for i, e in t) for _, t in _test_cache.values()) > TEST_CACHE_BYTES:
+                _test_cache.popitem(last=False)
+    return tests
 
 
 def judge_submission(submission_id: int) -> None:
@@ -25,7 +69,7 @@ def judge_submission(submission_id: int) -> None:
         db.commit()
 
         problem = submission.problem
-        tests = [(t.input, t.expected_output) for t in problem.tests]
+        tests = load_tests(db, problem)
         try:
             runner = get_runner(settings.runner, settings.sandbox_image)
             result = grade(

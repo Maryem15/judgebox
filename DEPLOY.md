@@ -4,6 +4,8 @@ At the end of this guide, JudgeBox runs at `https://your-name.duckdns.org` with 
 
 **What you need:** the project on GitHub, a free server (Part 2A or 2B), and a free web address (Part 3).
 
+**No card and no server yet?** [DEPLOY-FREE.md](DEPLOY-FREE.md) puts JudgeBox online for free on Render and Neon, with the WebAssembly sandbox. Come back here when you have a server.
+
 Every command goes in the **Ubuntu (WSL) window** on your laptop, unless it says "on the server".
 
 ---

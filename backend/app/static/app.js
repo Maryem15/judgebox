@@ -154,6 +154,7 @@ async function route() {
 async function loadConfig() {
   try { state.config = await api('/api/config'); } catch { state.config = { signup_code_required: false }; }
   $('invite-code').classList.toggle('hidden', !state.config.signup_code_required);
+  $('sandbox-note').classList.toggle('hidden', state.config.sandbox !== 'wasm');
 }
 
 function showAuth() {
@@ -319,7 +320,9 @@ async function openProblem(slug) {
   $('problem-empty').classList.add('hidden');
   $('problem-body').classList.remove('hidden');
   $('title').textContent = p.title;
-  $('limits').textContent = `Time limit ${p.time_limit_ms} ms · Memory limit ${p.memory_limit_mb} MB`
+  const cap = state.config && state.config.memory_cap_mb;
+  const memory = cap ? Math.min(cap, p.memory_limit_mb) : p.memory_limit_mb;
+  $('limits').textContent = `Time limit ${p.time_limit_ms} ms · Memory limit ${memory} MB`
     + (p.checker === 'float' ? ' · Decimal answers within 0.000001 are accepted' : '');
   $('statement').textContent = p.statement;
   $('samples').replaceChildren(...p.samples.flatMap((s, i) => [

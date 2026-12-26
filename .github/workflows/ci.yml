@@ -50,3 +50,36 @@ jobs:
           FLAGS="--rm --network none --read-only --tmpfs /tmp:rw,size=64m --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --user 65534:65534 -v /tmp/box:/box -w /box"
           docker run $FLAGS --memory 320m judgebox-sandbox python3 /judge/harness.py run --lang python --time-ms 2000 --memory-mb 256 | tee /tmp/result.json
           grep -q '"exit_code": 1' /tmp/result.json
+
+  wasm-sandbox:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      WASM_PYTHON_HOME: /tmp/cpython-wasm
+      WASM_CACHE_DIR: /tmp/judgebox-wasm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt -r requirements-wasm.txt
+      - name: Download CPython for WebAssembly
+        run: python scripts/fetch_cpython_wasm.py /tmp/cpython-wasm
+      - name: Prepare the sandbox
+        run: python -m app.judge.wasm prepare
+      - name: Run the WebAssembly sandbox tests
+        run: pytest -q tests/test_wasm.py
+
+  free-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image used on Render
+        run: docker build -t judgebox-free -f backend/Dockerfile.wasm backend
+      - name: Start it and judge C++, C and Python through the API
+        run: |
+          docker run -d --name judgebox -p 8000:8000 -e DATABASE_URL=sqlite:////tmp/judgebox.db judgebox-free
+          python3 backend/scripts/smoke_test.py http://localhost:8000 || (docker logs judgebox; exit 1)
