@@ -2,7 +2,7 @@
 
 A self-hosted online judge for college coding clubs and labs. Students solve problems in C++, C or Python and get a verdict in seconds. Teachers add problems and run contests with a live leaderboard, all from the browser.
 
-**Live demo:** _add your link here_ · **Demo login:** _add a guest account here_
+**Live demo:** https://judgebox-1e2s.onrender.com (free plan, so the first visit can take a minute to wake up) · Sign up with any username to try it.
 
 <!-- Add a 30-second GIF here: open a problem, submit, see the verdict, open the leaderboard. -->
 
@@ -78,7 +78,7 @@ Both produce the same results for the whole problem pack: every reference soluti
 | Limits | `setrlimit` + `wait4` in a small harness | Exact CPU time and peak memory for each run, measured the same way locally and in Docker |
 | HTTPS | Caddy | Free Let's Encrypt certificates, renewed automatically |
 | Frontend | Plain HTML, CSS and JavaScript + Monaco editor | No build step; the backend is the point |
-| Quality | pytest (213 tests), GitHub Actions, headless-browser walkthrough | Every verdict, rule and page is tested on every push |
+| Quality | pytest (214 tests), GitHub Actions, headless-browser walkthrough | Every verdict, rule and page is tested on every push |
 
 ## Run it on your laptop (5 minutes)
 
@@ -113,7 +113,7 @@ cd backend
 pytest -q
 ```
 
-213 tests cover:
+214 tests cover:
 - every verdict (infinite loops, sleeping programs, segfaults, memory hogs, endless output)
 - a correct C++ and Python solution for all 21 starter problems, slow solutions timing out, and deep recursion crashing on a huge input
 - accounts, admin rights, hidden problems, rate limits and invite codes
@@ -198,7 +198,7 @@ backend/
     static/          the web app (index.html, style.css, app.js)
   scripts/           fetch_cpython_wasm.py, smoke_test.py
   Dockerfile.wasm    image for free hosting (WebAssembly sandbox, no Docker needed)
-  tests/             213 tests
+  tests/             214 tests
 sandbox/Dockerfile   image every submission runs in
 loadtest/            load tester
 docker-compose.yml   database, queue, API, workers, Caddy

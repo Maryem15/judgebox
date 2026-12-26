@@ -102,6 +102,8 @@ python3 backend/scripts/smoke_test.py https://judgebox-xxxx.onrender.com
 | `Application startup complete` never appears | Usually a wrong `DATABASE_URL`. Copy it again from Neon (pooling off) and paste it under **Environment**. |
 | Page loads forever | It's waking up. Wait a minute and refresh. |
 | Every verdict says Internal Error | Send me the **Logs** lines from around a submission. |
+| A submission was stuck on "judging" when the site restarted | Nothing to do: after a restart, JudgeBox finishes unfinished submissions by itself. Refresh the page after a minute. |
+| Logs show `WebAssembly sandbox ready in ... s` | Good: that's the start-up check. Each restart compiles and runs one tiny program per language before taking real submissions. |
 | "That invite code is wrong" | Check `SIGNUP_CODE` under **Environment**. |
 
 ## Limits of the free plans

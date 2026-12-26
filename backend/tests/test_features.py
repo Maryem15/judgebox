@@ -201,3 +201,24 @@ def test_hosted_database_urls_are_accepted(monkeypatch):
 
 def test_config_reports_the_sandbox(client):
     assert client.get("/api/config").json()["sandbox"] == "local"
+
+
+def test_work_left_by_a_restart_is_finished(client, auth):
+    from app import worker
+    from app.db import SessionLocal
+    from app.models import Problem, Submission, User
+
+    with SessionLocal() as db:
+        problem = db.query(Problem).filter_by(slug="a-plus-b").one()
+        user = db.query(User).first()
+        stuck = Submission(user_id=user.id, problem_id=problem.id, language="python",
+                           source="a, b = map(int, input().split())\nprint(a + b)\n", status="running")
+        db.add(stuck)
+        db.commit()
+        stuck_id = stuck.id
+    submissions, runs = worker.unfinished_work()
+    assert stuck_id in submissions
+    worker.finish_work(submissions, runs)
+    with SessionLocal() as db:
+        done = db.get(Submission, stuck_id)
+        assert (done.status, done.verdict) == ("done", "Accepted")

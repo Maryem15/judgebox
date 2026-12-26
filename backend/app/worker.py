@@ -115,3 +115,21 @@ def execute_run(run_id: int) -> None:
             run.verdict, run.stderr = Verdict.INTERNAL_ERROR.value, "The judge hit an error. Try again."
         run.status = "done"
         db.commit()
+
+
+def unfinished_work() -> tuple[list[int], list[int]]:
+    """Submissions and runs that were waiting or being judged when the server last stopped."""
+    with SessionLocal() as db:
+        submissions = db.scalars(select(Submission.id).where(Submission.status != "done").order_by(Submission.id)).all()
+        runs = db.scalars(select(Run.id).where(Run.status != "done").order_by(Run.id)).all()
+    return list(submissions), list(runs)
+
+
+def finish_work(submission_ids: list[int], run_ids: list[int]) -> None:
+    """Judge leftovers after a restart. In inline mode the work lived in the server's memory,
+    so a restart (a new deploy, or a small plan running out of memory) would otherwise leave
+    it stuck on "judging" forever. Both jobs are safe to run again."""
+    for submission_id in submission_ids:
+        judge_submission(submission_id)
+    for run_id in run_ids:
+        execute_run(run_id)

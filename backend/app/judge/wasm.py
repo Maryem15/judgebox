@@ -31,6 +31,7 @@ import ctypes
 import hashlib
 import logging
 import os
+import platform
 import re
 import resource
 import shutil
@@ -45,6 +46,7 @@ from pathlib import Path
 import wasmtime
 import wasmtime._sharedmemory
 
+from ..memory import release_memory
 from .harness import LANGUAGES, OUTPUT_LIMIT_BYTES, STACK_BYTES
 
 log = logging.getLogger(__name__)
@@ -68,6 +70,9 @@ EPOCH_TICK_S = 0.05
 TARGET = ["-target", "wasm32-wasi", "-O2", "-UNDEBUG", "-s", f"-Wl,-z,stack-size={STACK_BYTES}"]
 CXX_FLAGS = [*TARGET, "-std=gnu++17"]
 C_FLAGS = [*TARGET, "-std=gnu17"]
+
+# x86-64 features every server CPU of the last 15 years has (no AVX, which varies by host).
+BASELINE_X86_FEATURES = ("has_sse3", "has_ssse3", "has_sse41", "has_sse42", "has_popcnt")
 
 # WASI error numbers
 ENOSYS = 52
@@ -184,6 +189,16 @@ def _engine_config() -> wasmtime.Config:
 
     ffi.wasmtime_config_async_stack_size_set(config.ptr(), STACK_BYTES + (1 << 20))
     config.cranelift_opt_level = "speed"
+    if platform.machine() in ("x86_64", "AMD64"):
+        # Machine code for a common baseline CPU, not "whatever this machine has". The Python
+        # interpreter is compiled once on the build machine; cloud hosts often run on a
+        # different CPU, and code using features that CPU lacks would be thrown away and
+        # recompiled there, which takes minutes and a lot of memory on a small plan.
+        config.target = "x86_64-unknown-linux-gnu"
+        for feature in BASELINE_X86_FEATURES:
+            config.cranelift_flag_enable(feature)
+    # One compile thread: on a small plan, parallel threads only add memory, not speed.
+    config.parallel_compilation = os.getenv("WASM_PARALLEL_COMPILE", "1") != "0"
     return config
 
 
@@ -402,42 +417,66 @@ class WasmRunner:
         self.prepare()
         self._python_runtime()
 
+    def warm_up(self, work_dir: str) -> None:
+        """Compile and run a tiny program in each language when the server starts, so the
+        first real submission doesn't pay for loading Python or checking the compiler's
+        cache. The timings show up in the server logs."""
+        from .grader import run_once
+
+        started = time.monotonic()
+        for language, source in (("cpp", "#include <bits/stdc++.h>\nint main(){ std::cout << 1; }\n"),
+                                 ("python", "print(1)\n")):
+            outcome = run_once(self, language, source, "", 1000, 64, work_dir)
+            log.warning("sandbox warm-up: %s -> %s %s", language, outcome.verdict, outcome.stderr[-200:])
+        log.warning("WebAssembly sandbox ready in %.1f s", time.monotonic() - started)
+
     # ----- the Runner interface -----
 
     def compile(self, box: Path, language: str) -> dict:
-        source = (box / LANGUAGES[language]["source"]).read_text(errors="replace")
         with self._lock:
-            if language == "python":
-                run = self._execute_python(box, ["-c", PYTHON_SYNTAX_CHECK], 2000, 256)
-                if run.get("internal_error"):
-                    return {"ok": False, "output": "The judge could not check this submission. Try again."}
-                return {"ok": run["exit_code"] == 0, "output": run["stderr"][-4000:]}
-
-            problem = check_source(source)
-            if problem:
-                return {"ok": False, "output": problem}
-            self.prepare()
-            ok, text = self._compile(self._compile_args(language), box)
-            if not ok:
-                return {"ok": False, "output": text}
             try:
-                module = wasmtime.Module.from_file(self.engine, str(box / "main.wasm"))
-            except wasmtime.WasmtimeError as exc:
-                log.error("compiled program did not load: %s", exc)
-                return {"ok": False, "output": "The compiled program could not be loaded."}
-            self._modules[str(box)] = module
-            while len(self._modules) > 4:
-                self._modules.popitem(last=False)
-            return {"ok": True, "output": text}
+                return self._compile_submission(box, language)
+            finally:
+                release_memory()
+
+    def _compile_submission(self, box: Path, language: str) -> dict:
+        if language == "python":
+            run = self._execute_python(box, ["-c", PYTHON_SYNTAX_CHECK], 2000, 256)
+            if run.get("internal_error"):
+                return {"ok": False, "output": "The judge could not check this submission. Try again."}
+            return {"ok": run["exit_code"] == 0, "output": run["stderr"][-4000:]}
+
+        source = (box / LANGUAGES[language]["source"]).read_text(errors="replace")
+        problem = check_source(source)
+        if problem:
+            return {"ok": False, "output": problem}
+        self.prepare()
+        ok, text = self._compile(self._compile_args(language), box)
+        if not ok:
+            return {"ok": False, "output": text}
+        try:
+            module = wasmtime.Module.from_file(self.engine, str(box / "main.wasm"))
+        except wasmtime.WasmtimeError as exc:
+            log.error("compiled program did not load: %s", exc)
+            return {"ok": False, "output": "The compiled program could not be loaded."}
+        self._modules[str(box)] = module
+        while len(self._modules) > 4:
+            self._modules.popitem(last=False)
+        return {"ok": True, "output": text}
 
     def run(self, box: Path, language: str, time_limit_ms: int, memory_limit_mb: int) -> dict:
         with self._lock:
-            if language == "python":
-                return self._execute_python(box, ["/box/main.py"], time_limit_ms, memory_limit_mb)
-            module = self._modules.get(str(box))
-            if module is None:
-                module = wasmtime.Module.from_file(self.engine, str(box / "main.wasm"))
-            return self._execute_native(box, module, language, time_limit_ms, memory_limit_mb)
+            try:
+                if language == "python":
+                    return self._execute_python(box, ["/box/main.py"], time_limit_ms, memory_limit_mb)
+                module = self._modules.get(str(box))
+                if module is None:
+                    module = wasmtime.Module.from_file(self.engine, str(box / "main.wasm"))
+                return self._execute_native(box, module, language, time_limit_ms, memory_limit_mb)
+            finally:
+                # The program's memory is gone once its store is closed; hand it back to the
+                # system before the next compile, which needs room of its own.
+                release_memory()
 
     # ----- running a program -----
 
@@ -493,7 +532,11 @@ class WasmRunner:
             memory = instance.exports(store).get("memory")
             return memory.data_len(store) // 1024 if memory else 0
 
-        return self._start(store, linker, module, out, err, rate, time_limit_ms, memory_kb)
+        try:
+            return self._start(store, linker, module, out, err, rate, time_limit_ms, memory_kb)
+        finally:
+            linker.close()
+            store.close()  # frees the program's memory now, not whenever Python gets to it
 
     def _execute_python(self, box: Path, args: list[str], time_limit_ms: int, memory_limit_mb: int) -> dict:
         try:
@@ -523,10 +566,16 @@ class WasmRunner:
         wasi.stdout_custom = out.write
         wasi.stderr_custom = err.write
         store.set_wasi(wasi)
-        return self._start(
-            store, linker, python.module, out, err, rate, time_limit_ms,
-            lambda _instance: (shared.data_len() if shared else 0) // 1024,
-        )
+        try:
+            return self._start(
+                store, linker, python.module, out, err, rate, time_limit_ms,
+                lambda _instance: (shared.data_len() if shared else 0) // 1024,
+            )
+        finally:
+            linker.close()
+            store.close()
+            if shared is not None:
+                shared.close()
 
     def _start(self, store, linker, module, out: _Output, err: _Tail, rate: int, time_limit_ms: int, memory_kb) -> dict:
         fuel = store.get_fuel()
@@ -592,11 +641,13 @@ class _PythonRuntime:
         if cached.exists():
             try:
                 self.module = wasmtime.Module.deserialize_file(engine, str(cached))
-            except wasmtime.WasmtimeError:
-                log.warning("cached Python build does not fit this machine; compiling it again")
+            except wasmtime.WasmtimeError as exc:
+                log.warning("cached Python build does not fit this machine (%s); compiling it again", exc)
         if self.module is None:
-            log.info("compiling the WebAssembly Python (once, can take a while)")
+            log.warning("compiling the WebAssembly Python (once, can take a while)")
+            started = time.monotonic()
             self.module = wasmtime.Module.from_file(engine, str(self.wasm))
+            log.warning("compiled the WebAssembly Python in %.1f s", time.monotonic() - started)
             tmp = cached.with_suffix(".tmp")
             tmp.write_bytes(self.module.serialize())
             tmp.replace(cached)

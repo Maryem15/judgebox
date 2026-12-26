@@ -20,6 +20,8 @@ services:
         generateValue: true
       - key: WASM_MAX_MEMORY_MB     # keeps the free plan's 512 MB from running out
         value: "192"
+      - key: WASM_PARALLEL_COMPILE  # one compile thread: less memory on a small plan
+        value: "0"
       - key: SUBMIT_RATE_PER_MINUTE
         value: "6"
       - key: SEED_PRACTICE_CONTEST
